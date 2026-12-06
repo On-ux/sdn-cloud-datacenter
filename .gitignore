@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.log
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+*-venv/
+ryu39/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Editors
+.vscode/
+.idea/
+.DS_Store
+
+# Backups
+*_backup.py
+*.bak
