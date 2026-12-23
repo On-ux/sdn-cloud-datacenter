@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sdn-cloud-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sdn-cloud-api
+  template:
+    metadata:
+      labels:
+        app: sdn-cloud-api
+    spec:
+      containers:
+        - name: sdn-cloud-api
+          image: sdn-cloud-api:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DB_HOST
+              value: "192.168.49.1"
+            - name: DB_NAME
+              value: "sdn_datacenter"
+            - name: DB_USER
+              value: "sdn_user"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: DB_PASSWORD

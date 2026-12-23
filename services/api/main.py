@@ -1,23 +1,26 @@
 from fastapi import FastAPI, HTTPException
 import psycopg2
+import os
 from psycopg2.extras import RealDictCursor
 
 app = FastAPI(title="SDN Cloud Data Center API")
 
-# PostgreSQL connection
+
 def get_db_connection():
     try:
-        conn = psycopg2.connect(
-            host="10.0.0.254",
-            database="sdn_datacenter",
-            user="sdn_user",
-            password="sdn_password",
+        return psycopg2.connect(
+            host=os.getenv("DB_HOST", "127.0.0.1"),
+            database=os.getenv("DB_NAME", "sdn_datacenter"),
+            user=os.getenv("DB_USER", "sdn_user"),
+            password=os.environ["DB_PASSWORD"],
             port=5432
         )
-        return conn
     except Exception as e:
         print("Database connection error:", e)
-        raise HTTPException(status_code=500, detail="Database connection failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Database connection failed"
+        )
 
 
 @app.get("/")
@@ -41,55 +44,54 @@ def network():
     }
 
 
-# Retrieve all services from PostgreSQL
 @app.get("/services")
 def get_services():
     conn = get_db_connection()
 
     try:
-        cursor = conn.cursor(cursor_factory=RealDictCursor)
-        cursor.execute("SELECT * FROM services ORDER BY id")
-        services = cursor.fetchall()
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT * FROM services ORDER BY id")
+            services = cursor.fetchall()
+
         return {"services": services}
 
     finally:
-        cursor.close()
         conn.close()
 
 
-# Add a service to PostgreSQL
 @app.post("/services")
 def add_service(service: dict):
     conn = get_db_connection()
 
     try:
-        cursor = conn.cursor(cursor_factory=RealDictCursor)
-
-        cursor.execute(
-            """
-            INSERT INTO services
-            (service_name, service_type, host_name, ip_address, port)
-            VALUES (%s, %s, %s, %s, %s)
-            RETURNING *
-            """,
-            (
-                service["service_name"],
-                service["service_type"],
-                service["host_name"],
-                service["ip_address"],
-                service["port"]
+        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(
+                """
+                INSERT INTO services (name, type, host, ip, port)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    service["name"],
+                    service["type"],
+                    service["host"],
+                    service["ip"],
+                    service["port"]
+                )
             )
-        )
 
-        new_service = cursor.fetchone()
+            new_service = cursor.fetchone()
+
         conn.commit()
 
-        return {"message": "Service added successfully", "service": new_service}
+        return {
+            "message": "Service added successfully",
+            "service": new_service
+        }
 
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(e))
 
     finally:
-        cursor.close()
         conn.close()

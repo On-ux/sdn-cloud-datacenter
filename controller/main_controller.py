@@ -9,7 +9,7 @@ from ryu.controller.handler import (
     set_ev_cls
 )
 from ryu.ofproto import ofproto_v1_3
-from ryu.lib.packet import packet, ethernet, ether_types
+from ryu.lib.packet import packet, ethernet, ether_types, tcp, tcp
 from ryu.topology.api import get_switch, get_link
 from ryu.lib import hub
 
@@ -140,7 +140,7 @@ class DataCenterController(app_manager.RyuApp):
     # ==========================================
 
     def install_select_group(
-        self, datapath, src, dst, output_ports
+        self, datapath, src, dst, output_ports, queue_id=0
     ):
 
         parser = datapath.ofproto_parser
@@ -159,6 +159,7 @@ class DataCenterController(app_manager.RyuApp):
         for port in sorted(output_ports):
 
             actions = [
+                parser.OFPActionSetQueue(queue_id),
                 parser.OFPActionOutput(port)
             ]
 
@@ -405,7 +406,7 @@ class DataCenterController(app_manager.RyuApp):
     # ==========================================
 
     def forward_to_destination(
-        self, datapath, src, dst, dst_location
+        self, datapath, src, dst, dst_location, queue_id=0, tcp_dst=None
     ):
 
         source_switch = datapath.id
@@ -479,10 +480,16 @@ class DataCenterController(app_manager.RyuApp):
 
                 parser = dp.ofproto_parser
 
-                match = parser.OFPMatch(
-                    eth_src=src,
-                    eth_dst=dst
-                )
+                match_fields = {'eth_src': src, 'eth_dst': dst}
+
+                if tcp_dst is not None:
+                    match_fields.update({
+                        'eth_type': 0x0800,
+                        'ip_proto': 6,
+                        'tcp_dst': tcp_dst
+                    })
+
+                match = parser.OFPMatch(**match_fields)
 
                 if len(output_ports) > 1:
 
@@ -493,10 +500,12 @@ class DataCenterController(app_manager.RyuApp):
                         dp,
                         src,
                         dst,
-                        output_ports
+                        output_ports,
+                        queue_id
                     )
 
                     actions = [
+                        parser.OFPActionSetQueue(queue_id),
                         parser.OFPActionGroup(group_id)
                     ]
 
@@ -509,6 +518,7 @@ class DataCenterController(app_manager.RyuApp):
                     )
 
                     actions = [
+                        parser.OFPActionSetQueue(queue_id),
                         parser.OFPActionOutput(out_port)
                     ]
 
@@ -587,6 +597,16 @@ class DataCenterController(app_manager.RyuApp):
 
         actions = None
 
+        tcp_pkt = pkt.get_protocol(tcp.tcp)
+        tcp_dst = tcp_pkt.dst_port if tcp_pkt else None
+
+        if tcp_dst == 5432:
+            queue_id = 1
+        elif tcp_dst == 8000:
+            queue_id = 2
+        else:
+            queue_id = 0
+
         # Destination known
         if dst_location is not None:
 
@@ -594,7 +614,9 @@ class DataCenterController(app_manager.RyuApp):
                 datapath,
                 src,
                 dst,
-                dst_location
+                dst_location,
+                queue_id,
+                tcp_dst
             )
 
         # Unknown destination: controlled flooding
@@ -606,6 +628,8 @@ class DataCenterController(app_manager.RyuApp):
             )
 
             actions = [
+                parser.OFPActionSetQueue(0)
+            ] + [
                 parser.OFPActionOutput(port)
                 for port in permitted
                 if port != in_port
